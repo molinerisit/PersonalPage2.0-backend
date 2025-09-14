@@ -1,0 +1,28 @@
+# --- CORS / Server ---
+FRONTEND_ORIGIN=http://localhost:5500
+PORT=8787
+
+# --- OpenAI (Chatbot) ---
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4o-mini
+
+# --- CAPTCHA (usar uno; Turnstile recomendado) ---
+TURNSTILE_SECRET=
+RECAPTCHA_SECRET=
+HCAPTCHA_SECRET=
+
+# --- SMTP / Email (Donweb típico) ---
+SMTP_HOST=mail.julianmolineris.com
+SMTP_PORT=465
+SMTP_SECURE=true
+SMTP_USER=info@julianmolineris.com
+SMTP_PASS=
+SMTP_FROM="Portfolio <info@julianmolineris.com>"
+MAIL_TO=julianmolinerisonline@gmail.com
+
+# --- Datos del organizador ---
+ORG_NAME=Julian Molineris
+ORG_EMAIL=info@julianmolineris.com
+ORG_TZ=America/Argentina/Cordoba
+MEETING_LOCATION=Google Meet / Zoom (a coordinar)
+MEETING_SUBJECT=Reunión con Julian Molineris
