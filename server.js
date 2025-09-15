@@ -17,13 +17,13 @@ const PORT = process.env.PORT || 8787;
 // =======================
 const allowList = (process.env.FRONTEND_ORIGIN || '')
   .split(',')
-  .map(s => s.trim())
+  .map(s => s.trim().replace(/^"+|"+$/g, '')) // quita comillas extra
   .filter(Boolean);
 
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({
   origin: (origin, cb) => {
-    if (!origin) return cb(null, true); // permite curl / healthchecks
+    if (!origin) return cb(null, true);
     const ok = allowList.includes(origin);
     cb(ok ? null : new Error('CORS blocked'), ok);
   },
@@ -65,7 +65,10 @@ async function verifyCaptcha(token, ip){
   const ts = process.env.TURNSTILE_SECRET;
   const rc = process.env.RECAPTCHA_SECRET;
   const hc = process.env.HCAPTCHA_SECRET;
-  const body = (secret)=> new URLSearchParams({ secret, response: token, remoteip: ip || '' });
+  const hasAny = Boolean(ts || rc || hc);
+  if(!hasAny) return true; // ⬅️ sin secreto, no se exige captcha
+
+  const body = (secret)=> new URLSearchParams({ secret, response: token || '', remoteip: ip || '' });
   try{
     if (ts){
       const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: body(ts) });
@@ -73,11 +76,10 @@ async function verifyCaptcha(token, ip){
     }else if (rc){
       const r = await fetch('https://www.google.com/recaptcha/api/siteverify', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: body(rc) });
       const j = await r.json(); return !!j.success;
-    }else if (hc){
+    }else{
       const r = await fetch('https://hcaptcha.com/siteverify', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body: body(hc) });
       const j = await r.json(); return !!j.success;
     }
-    return false;
   }catch{
     return false;
   }
@@ -94,14 +96,42 @@ const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPE
 app.post('/api/chat', async (req,res)=>{
   try{
     if(!openai) return res.status(500).json({ error:'Chat deshabilitado: falta OPENAI_API_KEY' });
-    const { messages = [], model, temperature = 0.7, system } = req.body || {};
+    const { messages = [], model, temperature = 0.7 } = req.body || {};
     if(!Array.isArray(messages) || messages.length===0) return res.status(400).json({ error:'messages vacío' });
-    const finalMessages = system ? [{ role:'system', content: system }, ...messages] : messages;
+
+    const ORG_NAME  = process.env.ORG_NAME  || 'Julian Molineris';
+    const ORG_EMAIL = process.env.ORG_EMAIL || (process.env.SMTP_USER || 'noreply@example.com');
+    const ORG_PHONE = process.env.ORG_PHONE || '';
+    const ORG_TZ    = process.env.ORG_TZ    || 'America/Argentina/Cordoba';
+    const WHATSAPP  = process.env.WHATSAPP_LINK || '';
+
+    const systemBase = `
+Sos el asistente del portafolio de ${ORG_NAME}. Respondé en el idioma del usuario (ES/EN).
+DATOS DE CONTACTO (mostralos si preguntan por "mail", "correo", "número", "WhatsApp"):
+- Email: ${ORG_EMAIL}
+- Teléfono: ${ORG_PHONE}${WHATSAPP ? ` (WhatsApp: ${WHATSAPP})` : ''}
+
+POLÍTICA:
+- Si te piden contacto, devolvé estos datos directo.
+- Si piden agendar, pedí (solo si falta): nombre, email, fecha (YYYY-MM-DD), hora (HH:MM, TZ=${ORG_TZ}) y duración (min).
+- Cuando tengas todo, devolvé también un bloque oculto EXACTO:
+
+<!--JM_ACTION
+{"type":"create_meeting","payload":{"name":"<Nombre>","email":"<Email>","date":"YYYY-MM-DD","time":"HH:MM","durationMin":30,"notes":"<opcional>"}}
+-->
+
+- Además del bloque, escribí una confirmación breve humana (fecha/hora y próximos pasos).
+No inventes enlaces. Mantené respuestas concisas.
+    `.trim();
+
+    const finalMessages = [{ role:'system', content: systemBase }, ...messages];
+
     const r = await openai.chat.completions.create({
       model: model || process.env.OPENAI_MODEL || 'gpt-4o-mini',
       messages: finalMessages,
       temperature: Number(temperature)
     });
+
     const text = r?.choices?.[0]?.message?.content || '';
     res.json({ ok:true, reply: text, usage: r?.usage });
   }catch(e){ console.error(e); res.status(500).json({ error:'No se pudo completar la respuesta' }); }
