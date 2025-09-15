@@ -11,15 +11,42 @@ import OpenAI from 'openai';
 dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 8787;
-const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN || 'http://localhost:5500';
+
+// =======================
+//  CORS dinámico
+// =======================
+const allowList = (process.env.FRONTEND_ORIGIN || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: FRONTEND_ORIGIN }));
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin) return cb(null, true); // permite curl / healthchecks
+    const ok = allowList.includes(origin);
+    cb(ok ? null : new Error('CORS blocked'), ok);
+  },
+  methods: ['GET','POST','OPTIONS'],
+  allowedHeaders: ['Content-Type','Authorization'],
+  credentials: false
+}));
+app.options('*', cors());
+
+// =======================
+//  Middlewares comunes
+// =======================
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/', rateLimit({ windowMs: 60_000, max: 12 }));
 
+// =======================
+//  Healthcheck
+// =======================
 app.get('/health', (req, res) => res.json({ ok: true }));
 
+// =======================
+//  Mailer helper
+// =======================
 function mailer(){
   const { SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS } = process.env;
   if(!SMTP_HOST || !SMTP_USER || !SMTP_PASS) return null;
@@ -31,6 +58,9 @@ function mailer(){
   });
 }
 
+// =======================
+//  Captcha helper
+// =======================
 async function verifyCaptcha(token, ip){
   const ts = process.env.TURNSTILE_SECRET;
   const rc = process.env.RECAPTCHA_SECRET;
@@ -53,8 +83,14 @@ async function verifyCaptcha(token, ip){
   }
 }
 
+// =======================
+//  OpenAI init
+// =======================
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
 
+// =======================
+//  Rutas
+// =======================
 app.post('/api/chat', async (req,res)=>{
   try{
     if(!openai) return res.status(500).json({ error:'Chat deshabilitado: falta OPENAI_API_KEY' });
@@ -132,4 +168,7 @@ app.post('/api/meeting', async (req,res)=>{
   }catch(e){ console.error(e); res.status(500).json({ error:'No se pudo enviar la invitación' }); }
 });
 
-app.listen(PORT, ()=> console.log('API en http://localhost:'+PORT));
+// =======================
+//  Start
+// =======================
+app.listen(PORT, ()=> console.log(`API escuchando en puerto ${PORT}`));
